@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
@@ -27,6 +27,7 @@ import {
   type KapsoNumberOption,
   type WhatsAppProviderId,
 } from "@/features/settings/components/whatsapp-provider-picker";
+import { switchWorkspace } from "@/features/workspace/services/actions";
 import { completeOnboarding } from "../services/onboarding-actions";
 import type { OnboardingInput } from "../services/onboarding-actions";
 
@@ -507,6 +508,7 @@ export function OnboardingWizard() {
   const [step, setStep] = useState(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isTesting, setIsTesting] = useState(false);
+  const [isEntering, startEntering] = useTransition();
   // Kapso numbers to choose from when the project has more than one.
   const [kapsoChoices, setKapsoChoices] = useState<KapsoNumberOption[]>([]);
   const [completedWorkspaceId, setCompletedWorkspaceId] = useState<
@@ -584,6 +586,27 @@ export function OnboardingWizard() {
     } finally {
       setIsSubmitting(false);
     }
+  }
+
+  // /inbox sends a super admin without an active-workspace cookie to
+  // /workspaces, so select the new workspace first. Not in completeOnboarding:
+  // setting a cookie there re-renders /onboarding, which redirects members away
+  // before they see the summary.
+  function handleEnterInbox() {
+    if (!completedWorkspaceId) return;
+    startEntering(async () => {
+      try {
+        const result = await switchWorkspace(completedWorkspaceId);
+        if (result?.error) {
+          toast.error(result.error);
+          return;
+        }
+        router.push("/inbox");
+      } catch (err) {
+        console.error("[OnboardingWizard] handleEnterInbox error:", err);
+        toast.error("No se pudo abrir el inbox. Intenta de nuevo.");
+      }
+    });
   }
 
   async function handleTestConnection() {
@@ -714,9 +737,14 @@ export function OnboardingWizard() {
         ) : (
           <Button
             type="button"
-            onClick={() => router.push("/inbox")}
+            onClick={handleEnterInbox}
+            disabled={isEntering}
+            aria-busy={isEntering}
             className="w-full sm:w-auto"
           >
+            {isEntering ? (
+              <Loader2 className="h-4 w-4 mr-2 animate-spin" aria-hidden />
+            ) : null}
             Ir al inbox
             <ChevronRight className="h-4 w-4 ml-1" aria-hidden />
           </Button>
