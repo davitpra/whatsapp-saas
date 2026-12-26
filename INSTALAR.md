@@ -940,11 +940,12 @@ versiones que ni `main` ni esa lista conocen, y `supabase db push` se va a negar
 seguir. Es a propósito: nada se aplica a ciegas sobre una base con cambios
 desconocidos.
 
-1. Corre `supabase migration list` y anota las versiones que solo aparecen del lado
+1. Corre `supabase migration list --remote` y anota las versiones que solo aparecen del lado
    remoto (tu base).
 2. Revisa qué creó cada una (su archivo en la rama del PR).
 3. Si aceptas conservar esos cambios en tu base, márcalas:
-   `supabase migration repair --status reverted <versiones>`. Luego vuelve a correr
+   `supabase migration repair --remote --status reverted <versiones>`. (Con un CLI
+   anterior a que existiera `--remote`, quita esa opción de ambos comandos.) Luego vuelve a correr
    `setup.mjs db-push`.
 
 Si no estás seguro de qué hicieron, pide ayuda antes de repararlas: son cambios de

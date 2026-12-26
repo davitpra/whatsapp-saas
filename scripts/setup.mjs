@@ -272,6 +272,14 @@ const RETIRED_PR_STACK_MIGRATIONS = [
   "20260922000005", // #17 read_hubspot_link (on main: 20261003000009)
 ];
 
+// Supabase CLI 3.x targets the local stack unless --remote is passed; older
+// versions target the linked project by default and do not know that flag. Ask
+// the installed CLI instead of guessing from its version number.
+function remoteFlag(subcommand) {
+  const help = execSync(`supabase ${subcommand} --help`, { cwd: ROOT, encoding: "utf8" });
+  return /--remote\b/.test(help) ? " --remote" : "";
+}
+
 function repairRetiredMigrations() {
   // A version still shipped in supabase/migrations must never be marked as
   // reverted: db push would then apply it again over what it already created.
@@ -288,7 +296,7 @@ function repairRetiredMigrations() {
   }
   log("Historial de migraciones: marco como revertidas las de la antigua rama provider/kapso y las de los PRs de la comunidad que main no tiene (no-op si nunca se aplicaron).");
   run(
-    `supabase migration repair --status reverted ${[
+    `supabase migration repair${remoteFlag("migration repair")} --status reverted ${[
       ...RETIRED_KAPSO_BRANCH_MIGRATIONS,
       ...RETIRED_PR_STACK_MIGRATIONS,
     ].join(" ")}`,
@@ -306,7 +314,7 @@ function cmdDbPush(args) {
   log("(Si pide la DB password y corres esto sin interacción, exporta SUPABASE_DB_PASSWORD primero.)");
   run(`supabase link --project-ref ${ref}`);
   repairRetiredMigrations();
-  run("supabase db push");
+  run(`supabase db push${remoteFlag("db push")}`);
   ok("Migraciones aplicadas (incluye pg_cron + pg_net).");
   log("➡️  Después del deploy: set-app-url <url> y luego cron-apply (o cron-sql) para agendar los crons (buffer-flush, automations y classify-topics).");
 }
