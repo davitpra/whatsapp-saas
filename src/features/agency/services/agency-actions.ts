@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createClient as createServiceClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { provisionWorkspaceUser, generatePassword, findAuthUserByEmail } from "@/lib/auth/provision-user";
+import { STARTER_PROMPTS } from "@/shared/lib/starter-prompts";
 import type {
   ClientCredentials,
   CreateWorkspaceResult,
@@ -227,17 +228,6 @@ export async function createWorkspaceForClient(
   }
 
   // Seed starter prompt
-  const STARTER_PROMPTS: Record<string, string> = {
-    setter:
-      "Eres un agente de ventas amable y profesional para {{business_name}}. Tu objetivo es calificar leads y agendar citas.",
-    soporte:
-      "Eres un agente de soporte al cliente para {{business_name}}. Responde preguntas con precisión y empatía.",
-    agendamiento:
-      "Eres un asistente de agendamiento para {{business_name}}. Ayuda a los clientes a reservar citas.",
-    general:
-      "Eres un asistente virtual para {{business_name}}. Eres amable, claro y útil.",
-  };
-
   const promptBody = (
     STARTER_PROMPTS[useCase] ?? STARTER_PROMPTS.general
   ).replace("{{business_name}}", name);
