@@ -9,7 +9,7 @@ cumplimiento de la ventana de 24h de Meta. Cada workspace es un cliente.
 Clona el repo, ábrelo en Claude Code y deja que el agente lo instale:
 
 ```bash
-git clone https://github.com/Carlos-Dominguez-faber/whatsapp-saas.git
+git clone https://github.com/davitpra/whatsapp-saas.git
 cd whatsapp-saas
 claude "lee INSTALAR.md e instálalo"
 ```
@@ -35,7 +35,15 @@ Supabase/Vercel.
   como un solo turno coherente).
 - **Motor de agente** con state machine + handoff humano, prompting personalizable
   y tools activables (incluye modo setter y agendamiento).
-- **CRM** con sincronización opcional a HighLevel (por workspace).
+- **CRM** con sincronización opcional a HighLevel o HubSpot (beta). Solo puede haber
+  un CRM activo por workspace.
+- **Agendamiento** con el calendario de HighLevel o con Cal.com (beta).
+- **Automatizaciones** por reglas: primer mensaje, palabra clave, pide humano, lead
+  calificado y recordatorio de cita.
+- **Análisis de temas** (`/analisis`): qué plantean los clientes, con tendencia por
+  semana y las conversaciones de evidencia.
+- **Chat de prueba** (`/probar`): una pantalla con solo el chat del agente, para
+  probarlo sin WhatsApp.
 - **Knowledge Base** con búsqueda semántica (pgvector).
 - **Templates** y manejo de la ventana de 24h de Meta.
 - **Multi-tenant** con roles, RLS por workspace y super admin.
@@ -107,7 +115,7 @@ distribución agenda el flush dentro de Postgres con **pg_cron + pg_net**, que
 llaman a `/api/cron/buffer-flush` (autenticado con `CRON_SECRET`). Lo configura el
 instalador — ver [`supabase/cron/schedule-buffer-flush.sql`](supabase/cron/schedule-buffer-flush.sql).
 Con el mismo mecanismo agenda `automations` (las automatizaciones, cada minuto) y
-`classify-topics` (el análisis de temas, de noche); las plantillas están en
+`classify-topics` (el análisis de temas, cada 5 minutos); las plantillas están en
 [`supabase/cron/`](supabase/cron/).
 
 ## Estructura
@@ -115,27 +123,38 @@ Con el mismo mecanismo agenda `automations` (las automatizaciones, cada minuto) 
 ```
 src/
 ├── app/        # Next.js App Router ((auth), (main), api/)
-├── features/   # Feature-First (inbox, settings, crm, tools, kb, …)
+├── components/ # Componentes de UI (shadcn/ui) y tema
+├── features/   # Feature-First (inbox, agents, automations, analytics, settings, …)
 └── shared/     # Reutilizable (components, lib, types)
 supabase/
 ├── migrations/ # Schema (RLS, super admin, pg_cron, …)
-└── cron/       # SQL post-deploy de los crons (pg_cron + pg_net)
+├── cron/       # SQL post-deploy de los crons (pg_cron + pg_net)
+└── tests/      # Pruebas de la base (pgTAP)
 scripts/
-├── setup.mjs       # Orquestador de instalación (secrets, env, db, cron)
-└── seed-admin.mjs  # Crea el super admin
+├── setup.mjs                # Orquestador de instalación (secrets, env, db, cron)
+├── seed-admin.mjs           # Crea el super admin
+├── encrypt-credentials.mjs  # Cifra credenciales de instalaciones antiguas
+└── check-migrations.mjs     # Revisa el orden de las migraciones (CI)
 ```
 
 ## Variables de entorno
 
 Ver [`.env.local.example`](.env.local.example). Las de Supabase y OpenRouter las
 pegas tú; `ENCRYPTION_KEY`, `BUFFER_PROCESS_SECRET` y `CRON_SECRET` las **genera**
-`scripts/setup.mjs`. **YCloud, Kapso y HighLevel NO son env vars** — se configuran
-por workspace en Settings → Integraciones.
+`scripts/setup.mjs`. **YCloud, Kapso, HighLevel, HubSpot y Cal.com NO son env
+vars** — se configuran por workspace en Settings → Integraciones.
+
+Opcionales:
+
+- `RESEND_API_KEY` y `HANDOFF_NOTIFY_FROM`: avisos por email al equipo cuando una
+  conversación pasa a una persona. Hacen falta las dos, y un admin tiene que
+  activar el aviso en el workspace.
+- `TYPESAFE_API_KEY`: necesaria solo si algún workspace activa Jev.
 
 ### Credenciales de integraciones
 
 Lo que guardas en Settings → Integraciones (API key de YCloud o Kapso, signing secret,
-PIT de HighLevel) se cifra con **AES-256-GCM** antes de tocar la base. La llave
+API key de OpenRouter, PIT de HighLevel, token de HubSpot, API key de Cal.com) se cifra con **AES-256-GCM** antes de tocar la base. La llave
 es `ENCRYPTION_KEY` y vive solo en el entorno del servidor: quien tenga acceso
 de lectura a Postgres ve ciphertext, no las keys.
 
