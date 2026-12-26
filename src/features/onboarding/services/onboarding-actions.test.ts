@@ -13,7 +13,12 @@ mock.module("@/lib/supabase/server.ts", {
 });
 
 mock.module("@/shared/lib/integration-secrets.ts", {
-  exports: { encryptCredentials: async (c: unknown) => c },
+  exports: {
+    encryptCredentials: async (c: unknown) => {
+      if (encryptFails) throw new Error("missing key");
+      return c;
+    },
+  },
 });
 
 // Service-role client: answers the gate's profile read from the fixtures below
@@ -22,13 +27,15 @@ let profile: { is_super_admin: boolean } | null = null;
 let profileError: { message: string } | null = null;
 let profileFilters: unknown[][] = [];
 let inserts: string[] = [];
+let integrationError: { message: string } | null = null;
+let encryptFails = false;
 
-function writeChain(): any {
+function writeChain(error: { message: string } | null = null): any {
   const c: any = {
     select: () => c,
     eq: () => c,
     single: async () => ({ data: { id: "new_id" }, error: null }),
-    then: (resolve: (v: unknown) => void) => resolve({ error: null }),
+    then: (resolve: (v: unknown) => void) => resolve({ error }),
   };
   return c;
 }
@@ -49,7 +56,7 @@ mock.module("@supabase/supabase-js", {
         },
         insert: () => {
           inserts.push(table);
-          return writeChain();
+          return writeChain(table === "integrations" ? integrationError : null);
         },
         update: () => writeChain(),
         delete: () => writeChain(),
@@ -67,6 +74,8 @@ function reset(p: typeof profile, err: typeof profileError = null) {
   profileError = err;
   profileFilters = [];
   inserts = [];
+  integrationError = null;
+  encryptFails = false;
 }
 
 test("a non-super-admin cannot mint a workspace, whatever their memberships", async () => {
@@ -99,4 +108,30 @@ test("a super admin onboards, checked against their own profile row", async () =
   assert.deepEqual(profileFilters, [["id", "user_1"]]);
   assert.equal(inserts[0], "workspaces");
   assert.ok(inserts.includes("memberships"));
+});
+
+const withWhatsApp = { ...input, whatsappApiKey: "yk_1" };
+
+test("saved WhatsApp credentials are reported as saved", async () => {
+  reset({ is_super_admin: true });
+  const result = await completeOnboarding(withWhatsApp);
+  assert.ok(inserts.includes("integrations"));
+  assert.equal(result.whatsappSaved, true);
+});
+
+test("a failed integration insert keeps the workspace but is reported", async () => {
+  reset({ is_super_admin: true });
+  integrationError = { message: "db down" };
+  const result = await completeOnboarding(withWhatsApp);
+  assert.equal(result.workspaceId, "new_id");
+  assert.equal(result.whatsappSaved, false);
+});
+
+test("a failed encryption keeps the workspace but is reported", async () => {
+  reset({ is_super_admin: true });
+  encryptFails = true;
+  const result = await completeOnboarding(withWhatsApp);
+  assert.equal(result.workspaceId, "new_id");
+  assert.equal(result.whatsappSaved, false);
+  assert.ok(!inserts.includes("integrations"));
 });

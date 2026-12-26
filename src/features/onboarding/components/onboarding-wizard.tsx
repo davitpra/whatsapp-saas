@@ -427,9 +427,11 @@ function Step3({
 function Step4({
   state,
   workspaceId,
+  whatsappSaved,
 }: {
   state: WizardState;
   workspaceId: string;
+  whatsappSaved: boolean;
 }) {
   const useCaseLabel =
     USE_CASES.find((u) => u.id === state.useCase)?.label ?? state.useCase ?? "";
@@ -453,10 +455,15 @@ function Step4({
         {state.industry && <Row label="Industria" value={state.industry} />}
         <Row label="Tipo de agente" value={useCaseLabel} />
         <Row label="Prompt inicial" value="Generado automáticamente" />
-        {state.whatsappApiKey && (
+        {state.whatsappApiKey.trim() && (
           <Row
             label={WHATSAPP_LABEL[state.whatsappProvider]}
-            value="Credenciales guardadas"
+            value={
+              whatsappSaved
+                ? "Credenciales guardadas"
+                : "No se pudieron guardar. Agrégalas en Configuración → Integraciones."
+            }
+            error={!whatsappSaved}
           />
         )}
         <Row
@@ -478,17 +485,20 @@ function Row({
   label,
   value,
   mono = false,
+  error = false,
 }: {
   label: string;
   value: string;
   mono?: boolean;
+  error?: boolean;
 }) {
   return (
     <div className="flex items-start justify-between gap-4 px-4 py-3">
       <span className="text-xs text-muted-foreground shrink-0">{label}</span>
       <span
         className={[
-          "text-xs text-right text-foreground",
+          "text-xs text-right",
+          error ? "text-destructive" : "text-foreground",
           mono ? "font-mono" : "",
         ].join(" ")}
       >
@@ -511,6 +521,7 @@ export function OnboardingWizard() {
   const [isEntering, startEntering] = useTransition();
   // Kapso numbers to choose from when the project has more than one.
   const [kapsoChoices, setKapsoChoices] = useState<KapsoNumberOption[]>([]);
+  const [whatsappSaved, setWhatsappSaved] = useState(false);
   const [completedWorkspaceId, setCompletedWorkspaceId] = useState<
     string | null
   >(null);
@@ -578,6 +589,7 @@ export function OnboardingWizard() {
         return;
       }
 
+      setWhatsappSaved(result.whatsappSaved ?? false);
       setCompletedWorkspaceId(result.workspaceId ?? null);
       setStep(3);
     } catch (err) {
@@ -700,7 +712,11 @@ export function OnboardingWizard() {
         />
       )}
       {step === 3 && completedWorkspaceId && (
-        <Step4 state={state} workspaceId={completedWorkspaceId} />
+        <Step4
+          state={state}
+          workspaceId={completedWorkspaceId}
+          whatsappSaved={whatsappSaved}
+        />
       )}
 
       <div className="flex items-center justify-between mt-8">

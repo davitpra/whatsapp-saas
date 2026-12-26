@@ -25,8 +25,13 @@ const OnboardingSchema = z.object({
 
 export type OnboardingInput = z.infer<typeof OnboardingSchema>;
 export type OnboardingResult =
-  | { workspaceId: string; error?: never }
-  | { workspaceId?: never; error: string };
+  | {
+      workspaceId: string;
+      /** False when no credentials were given or saving them failed. */
+      whatsappSaved: boolean;
+      error?: never;
+    }
+  | { workspaceId?: never; whatsappSaved?: never; error: string };
 
 // ─── Slug generator ───────────────────────────────────────────────────────────
 
@@ -248,40 +253,46 @@ export async function completeOnboarding(
 
   // 9. Save the WhatsApp integration (if credentials provided) with the
   //    provider the workspace chose: YCloud or Kapso.
+  //    A failure is non-fatal (it can be configured later in settings) but is
+  //    reported, so the summary doesn't claim the credentials were saved. The
+  //    catch covers encryption: throwing here would hide that the workspace
+  //    already exists, and a retry would create a second one.
+  let whatsappSaved = false;
   if (data.whatsappApiKey) {
     const provider = data.whatsappProvider;
-    const { error: intError } = await serviceClient
-      .from("integrations")
-      .insert({
-        workspace_id: workspaceId,
-        provider,
-        enabled: true,
-        credentials: await encryptCredentials(
-          {
-            [provider === "kapso" ? "kapso_api_key" : "ycloud_api_key"]:
-              data.whatsappApiKey,
-            webhook_signing_secret: data.whatsappSigningSecret ?? "",
-          },
-          workspaceId,
+    try {
+      const { error: intError } = await serviceClient
+        .from("integrations")
+        .insert({
+          workspace_id: workspaceId,
           provider,
-        ),
-        config:
-          provider === "kapso"
-            ? {
-                phone_number: data.whatsappPhone ?? "",
-                // Meta's ids: phone_number_id sends, waba_id manages templates.
-                phone_number_id: data.kapsoPhoneNumberId ?? "",
-                waba_id: data.kapsoWabaId ?? "",
-              }
-            : { phone_number: data.whatsappPhone ?? "" },
-        oauth_tokens: {},
-      });
-
-    if (intError) {
-      console.error("[completeOnboarding] integration insert error:", intError);
-      // Non-fatal — user can configure later in settings
+          enabled: true,
+          credentials: await encryptCredentials(
+            {
+              [provider === "kapso" ? "kapso_api_key" : "ycloud_api_key"]:
+                data.whatsappApiKey,
+              webhook_signing_secret: data.whatsappSigningSecret ?? "",
+            },
+            workspaceId,
+            provider,
+          ),
+          config:
+            provider === "kapso"
+              ? {
+                  phone_number: data.whatsappPhone ?? "",
+                  // Meta's ids: phone_number_id sends, waba_id manages templates.
+                  phone_number_id: data.kapsoPhoneNumberId ?? "",
+                  waba_id: data.kapsoWabaId ?? "",
+                }
+              : { phone_number: data.whatsappPhone ?? "" },
+          oauth_tokens: {},
+        });
+      if (intError) throw intError;
+      whatsappSaved = true;
+    } catch (err) {
+      console.error("[completeOnboarding] integration save error:", err);
     }
   }
 
-  return { workspaceId };
+  return { workspaceId, whatsappSaved };
 }
